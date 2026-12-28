@@ -25,7 +25,7 @@ const (
 const (
 	__nil_body     string = "post method not allow nil body"
 	__non_form     string = "http parameter error: content type [application/x-www-form-urlencoded] must have post form"
-	__err_rev_type string = "the object of receiving content-type 'multipart/form-data' must be assignable to form.IFormFil"
+	__err_rev_type string = "the parameter receiving content-type 'multipart/form-data' must be assignable to form.IFormFileValues or be a structure"
 	__err_non_form string = "not found form data"
 )
 
@@ -59,6 +59,9 @@ func (t *ParameterVisitor) VisitXWWWFormUnEncoded(context http.IHttpContext, par
 	if err != nil {
 		return nil, err
 	}
+	if hasFormFileBinding(binding._bindings) {
+		return nil, errors.New("multipart/form-data is required when the parameter contains form file fields")
+	}
 	target := binding.newTarget()
 	var state bindingState
 	if err := t.bindRoute(context, target, binding._bindings, &state); err != nil {
@@ -80,17 +83,55 @@ func (t *ParameterVisitor) VisitMultipartFormData(context http.IHttpContext, par
 	if parameter == nil {
 		return nil, errors.New(__nil_body)
 	}
-	if !parameter.ParameterType().AssignableTo(core.TypeOf[form.IFormFileValues]()) {
-		return nil, errors.New(__err_rev_type)
-	}
 	if !context.Request().HasFormContentType() {
 		return nil, errors.New(__err_non_form)
 	}
+	parameterType := parameter.ParameterType()
+	if parameterType.AssignableTo(core.TypeOf[form.IFormFileValues]()) {
+		markMultipartFilesForCleanup(context)
+		formValues, err := requestFormValues(context)
+		if err != nil {
+			return nil, err
+		}
+		return formValues.Files()
+	}
+	if !parameterType.IsStruct() {
+		return nil, errors.New(__err_rev_type)
+	}
+
+	binding, err := t.parameterBinding(parameter)
+	if err != nil {
+		return nil, err
+	}
+	target := binding.newTarget()
+	var state bindingState
+	if err := t.bindRoute(context, target, binding._bindings, &state); err != nil {
+		return nil, err
+	}
+	if err := t.bindQuery(context, target, binding._bindings, &state, true); err != nil {
+		return nil, err
+	}
+	markMultipartFilesForCleanup(context)
 	formValues, err := requestFormValues(context)
 	if err != nil {
 		return nil, err
 	}
-	return formValues.Files()
+	if err := t.bindFormValues(context, formValues, target, binding._bindings, &state); err != nil {
+		return nil, err
+	}
+	if hasFormFileBinding(binding._bindings) {
+		files, err := formValues.Files()
+		if err != nil {
+			return nil, err
+		}
+		if err := t.bindMultipartFiles(target, binding._bindings, &state, files); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateRequired(binding._bindings, &state); err != nil {
+		return nil, err
+	}
+	return binding.parameterValue(target), nil
 }
 
 func (t *ParameterVisitor) VisitApplicationJson(context http.IHttpContext, parameter core.ParameterInfo) (any, error) {

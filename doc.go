@@ -30,11 +30,11 @@
 //
 // # Requirements
 //
-// Go 1.21 or later, github.com/go-netcore/abs v1.0.8 or a compatible version,
+// Go 1.21 or later, github.com/go-netcore/abs v1.0.9 or a compatible version,
 // github.com/go-netcore/core v1.0.8 or a compatible version,
 // github.com/go-netcore/ginject v1.0.8 or a compatible version,
 // github.com/go-netcore/logging v1.0.6 or a compatible version, and
-// github.com/go-netcore/routing v1.0.5 or a compatible version are required.
+// github.com/go-netcore/routing v1.0.6 or a compatible version are required.
 // A Web host such as ghost, banality, or a custom host supplies the HTTP
 // pipeline and request contexts.
 //
@@ -99,6 +99,15 @@
 // continue to use encoding/json. MVC does not add a separate request-body size
 // limit; the host server is responsible for enforcing it (for example,
 // banality's MaxRequestBodySize).
+//
+// Multipart actions may accept form.IFormFileValues directly or one structure
+// parameter containing exported form.IFormFile, []form.IFormFile, or
+// collection.ReadonlyCollection[form.IFormFile] fields. File fields use the
+// json/form tag name or field name, accept the form/body source, and participate
+// in required validation. File fields are available only for POST, PUT, and
+// PATCH multipart requests; URL-encoded forms and static query/route sources
+// reject them. MVC calls RemoveAll on parsed multipart forms after the Action
+// and its result task complete, so file references must not outlive the request.
 //
 // Binding failures are classified before reaching application code: malformed
 // input returns 400, read timeout returns 408, an oversized body returns 413,

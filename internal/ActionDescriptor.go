@@ -300,16 +300,23 @@ func validateBindingSources(parameter core.ParameterInfo, method methods.HttpMet
 		default:
 			return fmt.Errorf("field %q has unsupported binding source %q", binding.name, binding.source)
 		}
+		formFile := isFormFileBindingType(binding.fieldType)
 		if queryMethod {
 			if binding.source == "form" || binding.source == "body" {
 				return fmt.Errorf("field %q has unsupported binding source %q for %s", binding.name, binding.source, string(method))
 			}
-			if !supportsStringConversion(binding.fieldType) {
+			if formFile || !supportsStringConversion(binding.fieldType) {
 				source := binding.source
 				if source == "" {
 					source = "query"
 				}
 				return fmt.Errorf("field %q type %q cannot be bound from %s", binding.name, binding.fieldType.String(), source)
+			}
+			continue
+		}
+		if formFile {
+			if binding.source == "query" || binding.source == "route" {
+				return fmt.Errorf("field %q type %q cannot be bound from %s", binding.name, binding.fieldType.String(), binding.source)
 			}
 			continue
 		}

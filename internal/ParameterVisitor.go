@@ -320,9 +320,22 @@ func (t *ParameterVisitor) bindForm(context http.IHttpContext, result reflect.Va
 	if err != nil {
 		return err
 	}
+	return t.bindFormValues(context, formValues, result, bindings, state)
+}
+
+func (t *ParameterVisitor) bindFormValues(
+	context http.IHttpContext,
+	formValues form.IFormValues,
+	result reflect.Value,
+	bindings []fieldBinding,
+	state *bindingState,
+) error {
 	query := context.Request().Query().Get()
 	for _, binding := range bindings {
 		if binding.source == "query" || binding.source == "route" {
+			continue
+		}
+		if isFormFileBindingType(binding.fieldType) {
 			continue
 		}
 		if binding.source != "" && binding.source != "form" && binding.source != "body" {

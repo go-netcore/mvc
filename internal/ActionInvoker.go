@@ -68,6 +68,12 @@ func (t *ActionInvoker) InvokeAsync(ctx http.IHttpContext) (task threading.Task)
 		t.logError("action invoker is not initialized")
 		return writeJSONError(ctx, 500, "action invoker is not initialized", nil)
 	}
+	cleanupFormFiles := true
+	defer func() {
+		if cleanupFormFiles {
+			t.releaseRequestFormFiles(ctx)
+		}
+	}()
 
 	var parameter any
 	if descriptorParameter := t._descriptor.Parameter(); descriptorParameter != nil {
@@ -149,7 +155,11 @@ func (t *ActionInvoker) InvokeAsync(ctx http.IHttpContext) (task threading.Task)
 			return task
 		}
 		guard._released = true
-		return task.Finally(func(...any) { t.releaseController(ctx, controller, owned) })
+		cleanupFormFiles = false
+		return task.Finally(func(...any) {
+			defer t.releaseRequestFormFiles(ctx)
+			t.releaseController(ctx, controller, owned)
+		})
 	}
 	jsonResult := &JsonResult{}
 	jsonResult.Ctor_(returnValue)
@@ -161,7 +171,11 @@ func (t *ActionInvoker) InvokeAsync(ctx http.IHttpContext) (task threading.Task)
 		return resultTask
 	}
 	guard._released = true
-	return resultTask.Finally(func(...any) { t.releaseController(ctx, controller, owned) })
+	cleanupFormFiles = false
+	return resultTask.Finally(func(...any) {
+		defer t.releaseRequestFormFiles(ctx)
+		t.releaseController(ctx, controller, owned)
+	})
 }
 
 func (t *ActionInvoker) createController(ctx http.IHttpContext, controllerType core.Type) (any, bool) {
@@ -205,6 +219,12 @@ func (t *ActionInvoker) releaseController(ctx http.IHttpContext, controller any,
 	}
 	if t._releaser != nil {
 		t._releaser.Release(ctx, controller)
+	}
+}
+
+func (t *ActionInvoker) releaseRequestFormFiles(ctx http.IHttpContext) {
+	if err := releaseRequestFormFiles(ctx); err != nil && t != nil && t._logger != nil {
+		t._logger.Warning("release multipart form files failed: %v", err)
 	}
 }
 

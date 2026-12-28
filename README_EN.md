@@ -37,11 +37,11 @@ or replace result executors. Use `AddMvcWithView` when view rendering is require
 ## Requirements
 
 - Go 1.21 or later.
-- `github.com/go-netcore/abs v1.0.8` or a compatible version.
+- `github.com/go-netcore/abs v1.0.9` or a compatible version.
 - `github.com/go-netcore/core v1.0.8` or a compatible version.
 - `github.com/go-netcore/ginject v1.0.8` or a compatible version.
 - `github.com/go-netcore/logging v1.0.6` or a compatible version.
-- `github.com/go-netcore/routing v1.0.5` or a compatible version.
+- `github.com/go-netcore/routing v1.0.6` or a compatible version.
 - A runtime host such as `ghost`, `banality`, `http`, or a custom implementation.
 
 ## Installation
@@ -176,12 +176,13 @@ func (*HelloController) GetOrder(params *OrderParams) any {
 
 - GET, DELETE, OPTIONS, and HEAD read fields from the query string and matched route parameters.
 - POST, PUT, and PATCH read JSON, URL-encoded forms, or multipart forms according to `Content-Type`, and can also bind matched route parameters.
+- Multipart actions may accept `form.IFormFileValues` directly or a single structure parameter. Exported `form.IFormFile`, `[]form.IFormFile`, and `collection.ReadonlyCollection[form.IFormFile]` fields read the upload matching their `json`/`form` tag name or field name. File fields use `from:"form"` (or an omitted source) and cannot be bound by `application/x-www-form-urlencoded`.
 - `from:"query"` forces a field to read from the query string; a same-named JSON body field cannot override it.
 - `from:"route"` forces a field to read only from matched route parameters; it can be combined with `json:"-"` so a JSON body cannot override the route value. Route-value lookup prefers an exact name and then a unique case-insensitive match.
-- `required:"true"` applies to query, form, JSON, and route fields. Missing or invalid input returns 400.
+- `required:"true"` applies to query, form, JSON, route, and file fields. Missing or invalid input returns 400.
 - Only exported fields participate in binding; unexported fields are ignored.
 - `from` accepts `query`, `form`, `body`, and `route`. GET, DELETE, OPTIONS, and HEAD reject `form` and `body` during route construction.
-- Query, form, and route bindings support built-in scalars, defined scalar types, scalar pointers, and types implementing `encoding.TextUnmarshaler`. Unsupported field types fail during configuration when the source is statically query, form, or route. Default JSON bodies still use `encoding/json`, so complex types remain supported.
+- Non-file query, form, and route bindings support built-in scalars, defined scalar types, scalar pointers, and types implementing `encoding.TextUnmarshaler`. Unsupported field types fail during configuration when the source is statically query, form, or route. File fields are bound only by POST, PUT, and PATCH multipart requests; GET, HEAD, DELETE, OPTIONS, and `from:"query"`/`from:"route"` file fields fail during configuration. Default JSON bodies still use `encoding/json`, so complex types remain supported.
 - MVC does not add a separate request-body size limit; configure it on the host server (for example, banality `MaxRequestBodySize`).
 - Request cancellation, read timeout, and oversized bodies map to 499, 408, and 413; other binding failures return 400.
 
@@ -212,6 +213,12 @@ by MVC are released after the result task completes, while scope-managed
 instances are not released twice. Controllers and routes are built during
 configuration; Action execution is request-isolated. Do not retain an
 HTTP context or request-scoped result after the request ends.
+
+After the Action and its result task complete, MVC calls `RemoveAll` on the parsed
+multipart form to close file handles and release temporary files. An Action may
+read `IFormFile` while it is running, but must not retain the reference after the
+request ends. Application code may also call `RemoveAll` earlier; the operation
+is idempotent.
 
 `AddMvcWithView` (experimental) adds the built-in View executor to `AddMvc`; choose exactly one.
 Register controllers before building the service provider and starting the host.

@@ -31,11 +31,11 @@ HTTP 协议解析、身份认证实现或视图模板发现。
 ## 使用要求
 
 - Go 1.21 或更高版本。
-- `github.com/go-netcore/abs v1.0.8` 或兼容版本。
+- `github.com/go-netcore/abs v1.0.9` 或兼容版本。
 - `github.com/go-netcore/core v1.0.8` 或兼容版本。
 - `github.com/go-netcore/ginject v1.0.8` 或兼容版本。
 - `github.com/go-netcore/logging v1.0.6` 或兼容版本。
-- `github.com/go-netcore/routing v1.0.5` 或兼容版本。
+- `github.com/go-netcore/routing v1.0.6` 或兼容版本。
 - 运行时需要 `ghost`、`banality`、`http` 或自定义宿主提供 HTTP 管线。
 
 ## 安装
@@ -168,12 +168,13 @@ func (*HelloController) GetOrder(params *OrderParams) any {
 
 - GET、DELETE、OPTIONS、HEAD 从 query 和路由模式参数读取字段。
 - POST、PUT、PATCH 根据 `Content-Type` 读取 JSON、URL-encoded form 或 multipart form，并可同时从路由模式参数读取字段。
+- multipart form 参数可以是 `form.IFormFileValues`，也可以是单个结构体；结构体中的 `form.IFormFile`、`[]form.IFormFile` 和 `collection.ReadonlyCollection[form.IFormFile]` 字段按 `json`/`form` 标签名或字段名读取对应上传文件。文件字段使用 `from:"form"`（或省略来源），`application/x-www-form-urlencoded` 不能绑定文件字段。
 - `from:"query"` 可强制单个字段从 query 读取，JSON body 中的同名字段不会覆盖它。
 - `from:"route"` 强制单个字段只从匹配的路由参数读取；可与 `json:"-"` 同时使用，避免 JSON body 覆盖路由值。路由参数查找优先精确名称，其次使用唯一的忽略大小写匹配。
-- `required:"true"` 对 query、form、JSON 和 route 字段执行必填检查；非法或缺失参数返回 400。
+- `required:"true"` 对 query、form、JSON、route 字段及文件字段执行必填检查；非法或缺失参数返回 400。
 - 仅导出字段参与绑定，未导出字段会被忽略。
 - `from` 支持 `query`、`form`、`body`、`route`；GET、DELETE、OPTIONS、HEAD 不接受 `form` 和 `body`，会在路由配置阶段报错。
-- query/form/route 绑定支持内置标量、自定义标量类型、标量指针和实现 `encoding.TextUnmarshaler` 的类型；来源可静态确定为 query/form/route 时，不支持的字段类型会在配置阶段报错。默认 JSON 请求体继续由 `encoding/json` 解析，复杂类型不受影响。
+- 非文件字段的 query/form/route 绑定支持内置标量、自定义标量类型、标量指针和实现 `encoding.TextUnmarshaler` 的类型；来源可静态确定为 query/form/route 时，不支持的字段类型会在配置阶段报错。文件字段只能通过 POST、PUT、PATCH 的 multipart 请求绑定，GET、HEAD、DELETE、OPTIONS 或 `from:"query"`/`from:"route"` 文件字段会在配置阶段报错。默认 JSON 请求体继续由 `encoding/json` 解析，复杂类型不受影响。
 - MVC 不额外设置请求体大小上限，由宿主服务器控制（例如 banality 的 `MaxRequestBodySize`）。
 - 请求取消、读超时和超大请求分别归类为 499、408 和 413；无法分类的绑定失败返回 400。
 
@@ -198,6 +199,10 @@ View 执行要求请求 scope 中存在已注册的内部 View 执行器：`AddM
 控制器优先从请求 scope 解析；MVC 自行创建的控制器在结果任务结束后释放，scope 管理的实例
 不会重复释放。配置期构建控制器和路由，运行期 Action 调用按请求隔离，不要把 HTTP 上下文或
 请求级结果对象保存到请求结束后继续使用。
+
+MVC 会在 Action 及其结果任务完成后对已解析的 multipart 表单调用 `RemoveAll`，关闭文件句柄并
+释放临时文件。Action 可在执行期间读取 `IFormFile`，但不得把文件引用保留到请求结束之后；业务
+代码仍可提前调用 `RemoveAll`，该操作可重复执行。
 
 `AddMvcWithView`（实验性）在 `AddMvc` 基础上注册内置 View executor；两者只能选择其一。控制器注册
 必须发生在构建服务提供器和启动宿主之前。
